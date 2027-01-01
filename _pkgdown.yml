@@ -1,4 +1,8 @@
 url: https://pgmj.github.io/leunbachR/
+
+development:
+  mode: auto
+
 template:
   bootstrap: 5
 
