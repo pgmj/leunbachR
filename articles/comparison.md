@@ -42,10 +42,9 @@ head(d3a)
     ## 5   0
     ## 6   1
 
-The Leunbach method uses observed sum scores, under the assumption that
-the underlying data fits a Rasch model adequately. Of the other methods
-compared here, only IRT true score equating requires item-level response
-data.
+While the Leunbach method allows for test equating based on observed sum
+scores under the assumption that the underlying data fits a Rasch model
+adequately, most other methods require item-level response data.
 
 We will first focus on comparing IRT true score equating to Leunbach,
 but also include some other methods.
@@ -150,33 +149,27 @@ eq_table %>%
 
 ### Kernel equating
 
-Since the same respondents have taken both tests, we’ll apply the single
-group design, following the `kequate` package vignette (Andersson et al.
-2022). First, we fit a generalized linear model (GLM) using the poisson
-distribution for the counts of each combination of scores on the two
-tests. The interaction term describes the association between the tests.
-The `kequate` vignette suggests using AIC to evaluate model fit (lower
-values are better) and finding the optimal number of moments to include
-in the model specification. I have opted for using B-splines instead for
-slightly improved model fit, and adjusting the degrees of freedom based
-on AIC. The [`glm()`](https://rdrr.io/r/stats/glm.html) output object is
-then used by the
-[`kequate()`](https://rdrr.io/pkg/kequate/man/kequate.html) function.
+We’ll apply the equivalent groups design, following the `kequate`
+package vignette (Andersson et al. 2022). First, we fit two separate
+generalized linear models (GLM) using the poisson distribution for the
+counts of each score. The `kequate` vignette suggests using AIC to
+evaluate model fit (lower values are better) and finding the optimal
+number of moments to include in the model specification. I have opted
+for using B-splines instead for slightly improved model fit, and
+adjusting the degrees of freedom based on AIC. The
+[`glm()`](https://rdrr.io/r/stats/glm.html) output objects are then used
+by the [`kequate()`](https://rdrr.io/pkg/kequate/man/kequate.html)
+function.
 
 Notably, like Leunbach, kernel equating also allows for equating using
 only sum scores.
 
 ``` r
 
-# number of respondents with each combination of scores
-score_counts <- expand.grid(a_sum = 0:10, b_sum = 0:10) %>% 
-  left_join(count(d3a_sum, a_sum, b_sum, name = "count"), 
-            by = c("a_sum", "b_sum")) %>% 
-  mutate(count = replace_na(count, 0))
-
-glm_ab <- glm(count ~ splines::bs(a_sum, df = 3) + splines::bs(b_sum, df = 3) +
-                a_sum:b_sum,
-  family = "poisson", data = score_counts, x = TRUE)
+glm_a <- glm(count ~ splines::bs(total, df = 3),
+  family = "poisson", data = rx, x = TRUE)
+glm_b <- glm(count ~ splines::bs(total, df = 3),
+  family = "poisson", data = ry, x = TRUE)
 ```
 
 Bias correction following Kosmidis et al. (2020).
@@ -184,18 +177,19 @@ Bias correction following Kosmidis et al. (2020).
 ``` r
 
 library(brglm2)
-glm_ab2 <- update(glm_ab, method = "brglmFit")
-sg_eq <- kequate(
-  design = "SG",
-  x = c(0:10), y = c(0:10),
-  P = glm_ab2
+glm_a2 <- update(glm_a, method = "brglmFit")
+glm_b2 <- update(glm_b, method = "brglmFit")
+eg_eq <- kequate(
+  design = "EG",
+  r = glm_a2, s = glm_b2,
+  x = c(0:10), y = c(0:10)
 )
 ```
 
 ``` r
 
 data.frame(
-  predicted = c(sg_eq@equating$eqYx, leq$expected),
+  predicted = c(eg_eq@equating$eqYx, leq$expected),
   Model = c(rep("Kernel equating",11),rep("Leunbach",11)),
   sumscore = c(0:10,0:10)
   ) %>% 
@@ -227,7 +221,7 @@ estimating SEE are different for these two equating models.
 lboot2 <- leunbach_bootstrap(lfit, n_cores = 4, nsim = 100, see_type = "expected")
 
 data.frame(score = c(0:10,0:10),
-           see = c(lboot2[["see_1to2"]],sg_eq@equating$SEEYx),
+           see = c(lboot2[["see_1to2"]],eg_eq@equating$SEEYx),
            model = c(rep("Leunbach",11),rep("Kernel\n(GLM poisson)",11))
 ) %>% ggplot(aes(x=score,y=see, color = model)) +
   geom_point(size = 3) +

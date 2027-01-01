@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">leunbachR</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.0.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -34,41 +34,11 @@
   <main id="main" class="col-md-9"><div class="page-header">
 
       <h1>Changelog</h1>
-      <small>Source: <a href="https://github.com/pgmj/leunbachR/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
+      <small>Source: <a href="https://github.com/pgmj/leunbachR/blob/v0.1.0/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="development version" id="leunbachr-development-version">leunbachR (development version)<a class="anchor" aria-label="anchor" href="#leunbachr-development-version"></a></h2>
-<ul><li>
-<code><a href="../reference/leunbach_ipf.html">leunbach_ipf()</a></code> has corrected degrees of freedom for the likelihood ratio test, which were often too high. <strong>Asymptotic p-values change.</strong> Use the new argument <code>df_type = "digram"</code> to get the values that DIGRAM reports.</li>
-<li>
-<code><a href="../reference/leunbach_ipf.html">leunbach_ipf()</a></code> stops on invalid scores, which were removed without a message before, and on invalid maximum scores. <strong>Results based on data with scores above the maximum, negative scores or decimals should be recomputed.</strong>
-</li>
-<li>
-<code><a href="../reference/leunbach_ipf.html">leunbach_ipf()</a></code> is much faster, has a new convergence rule (see <code>tol</code> and <code>max_iter</code>) and warns if the estimation does not converge. <strong>Estimates change for long tests that did not converge before.</strong>
-</li>
-<li>
-<code><a href="../reference/leunbach_bootstrap.html">leunbach_bootstrap()</a></code> and <code><a href="../reference/leunbach_indirect_bootstrap.html">leunbach_indirect_bootstrap()</a></code>:
-<ul><li>The average SEE is weighted by score frequency, following DIGRAM’s convention. <strong>The average SEE changes.</strong>
-</li>
-<li>The same <code>seed</code> gives the same results in parallel and sequentially. <strong>Seeded results from parallel runs change.</strong>
-</li>
-<li>
-<code>max_iter</code> and <code>tol</code> from the fit are used. <strong>Results change for fits with other values than the defaults.</strong>
-</li>
-<li>The number of samples that did not converge is reported.</li>
-<li>
-<code>options(mc.cores)</code> is used when <code>n_cores</code> is not specified. If neither is set, the bootstrap runs sequentially with a warning.</li>
-<li>Random numbers drawn after a call with <code>seed</code>, and <code>mirai</code> daemons started by the user, are no longer affected.</li>
-</ul></li>
-<li>Indirect equating stops if the anchor test has different maximum scores in the two fits.</li>
-<li>
-<code><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary()</a></code> of a <code><a href="../reference/leunbach_ipf.html">leunbach_ipf()</a></code> fit describes the direction of the Goodman-Kruskal gamma test correctly. The p-value does not change.</li>
-<li>R 3.6.0 or later is required.</li>
-</ul></div>
-    <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.1.0" id="leunbachr-010">leunbachR 0.1.0<a class="anchor" aria-label="anchor" href="#leunbachr-010"></a></h2><p class="text-muted">CRAN release: 2026-06-02</p>
-<p>CRAN release: 2026-06-02</p>
 <ul><li>First CRAN submission.</li>
 <li>Made <code>mirai</code> an optional Suggest; parallel processing is opt-in via <code>parallel = TRUE</code> and an explicit <code>n_cores</code> value. The package now has no hard dependencies beyond base R.</li>
 <li>Moved example datasets to <code>inst/extdata/</code> and updated the vignette to load them via <code><a href="https://rdrr.io/r/base/system.file.html" class="external-link">system.file()</a></code>.</li>

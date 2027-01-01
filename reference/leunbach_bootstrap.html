@@ -11,7 +11,7 @@ Supports parallel processing using the mirai package."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">leunbachR</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.0.9000</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -38,7 +38,7 @@ Supports parallel processing using the mirai package."></head><body>
   <main id="main" class="col-md-9"><div class="page-header">
 
       <h1>Parametric Bootstrap for Leunbach Model with Standard Error of Equating</h1>
-      <small class="dont-index">Source: <a href="https://github.com/pgmj/leunbachR/blob/main/R/bootstrap_direct.R" class="external-link"><code>R/bootstrap_direct.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/pgmj/leunbachR/blob/v0.1.0/R/bootstrap_direct.R" class="external-link"><code>R/bootstrap_direct.R</code></a></small>
       <div class="d-none name"><code>leunbach_bootstrap.Rd</code></div>
     </div>
 
@@ -95,11 +95,8 @@ scores, "expected" uses continuous expected scores</p></dd>
 
 
 <dt id="arg-n-cores">n_cores<a class="anchor" aria-label="anchor" href="#arg-n-cores"></a></dt>
-<dd><p>Number of cores to use for parallel processing. When <code>NULL</code>
-(default), <code>getOption("mc.cores")</code> is used. We recommend setting
-<code>options(mc.cores = N)</code> once per session, where N is the number of
-high-performance CPU cores your computer has available. If neither is
-set, a warning is given and the bootstrap runs sequentially.</p></dd>
+<dd><p>Number of cores to use for parallel processing.
+Default NULL uses all available cores minus one.</p></dd>
 
 
 <dt id="arg-verbose">verbose<a class="anchor" aria-label="anchor" href="#arg-verbose"></a></dt>
@@ -107,42 +104,13 @@ set, a warning is given and the bootstrap runs sequentially.</p></dd>
 
 
 <dt id="arg-seed">seed<a class="anchor" aria-label="anchor" href="#arg-seed"></a></dt>
-<dd><p>Random seed for reproducibility (optional). The same seed gives
-the same results in parallel and sequentially, for any number of cores.
-Random numbers drawn after the call are not affected by the seed.</p></dd>
+<dd><p>Random seed for reproducibility (optional)</p></dd>
 
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>A list of class "leunbach_bootstrap" containing bootstrap results
 and standard errors of equating</p>
-    </div>
-    <div class="section level2">
-    <h2 id="average-see">Average SEE<a class="anchor" aria-label="anchor" href="#average-see"></a></h2>
-
-
-<p>The average standard error of equating is weighted by the number of respondents
-with each score on the test that is equated from, as in DIGRAM. It describes the error for the
-respondents in the data, not for all possible scores equally.</p>
-    </div>
-    <div class="section level2">
-    <h2 id="convergence">Convergence<a class="anchor" aria-label="anchor" href="#convergence"></a></h2>
-
-
-<p>The bootstrap samples are estimated with the same <code>tol</code> and <code>max_iter</code> as
-<code>fit</code>. Samples where the estimation does not converge are included. Their number
-is printed when it is above 0, and is available as <code>n_not_converged</code>. See
-<code><a href="leunbach_ipf.html">leunbach_ipf()</a></code> for more about convergence.</p>
-    </div>
-    <div class="section level2">
-    <h2 id="extreme-scores">Extreme scores<a class="anchor" aria-label="anchor" href="#extreme-scores"></a></h2>
-
-
-<p>In some bootstrap samples, no respondent has the lowest or highest scores that
-were observed in the data. Such a score is equated to the lowest or highest
-score on the other test in that sample, and the sample is included in the
-standard errors and confidence intervals. <code><a href="leunbach_indirect_bootstrap.html">leunbach_indirect_bootstrap()</a></code>
-leaves these samples out.</p>
     </div>
 
     <div class="section level2">
@@ -164,7 +132,6 @@ leaves these samples out.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> ==============================================</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Bootstrap samples: 25 (25 valid)</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> Samples that did not converge: 3 (included in the results)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Processing: sequential</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Optimization method: optimize</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> SEE type: rounded scores</span>
@@ -172,8 +139,8 @@ leaves these samples out.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Assessment of significance by parametric bootstrapping:</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 1. Likelihood Ratio Test:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    Observed LR = 18.05 (df = 20)</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>    Asymptotic p-value:   p = 0.5843</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    Observed LR = 18.05 (df = 21)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    Asymptotic p-value:   p = 0.6460</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    Bootstrap p-value:   p = 0.2400</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 2. Goodman-Kruskal Gamma Test (one-sided):</span>
@@ -195,7 +162,7 @@ leaves these samples out.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span>     5    2.81314        4     4.12    [ 3.99,  4.34]   0.00     0.0   0.0 100.0   0.0   0.0</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>     6    5.00000        5     5.00    [ 5.00,  5.00]   0.00     0.0   0.0 100.0   0.0   0.0</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> --------------------------------------------------------------------------------------------------</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> Average SEE (weighted by score frequency): 0.15</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Average SEE: 0.10</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Equating Test2 to Test1 (with 95% CI)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> ============================================================================</span>
@@ -210,7 +177,7 @@ leaves these samples out.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span>     4    2.53659        5     4.87    [ 4.63,  5.01]   0.00     0.0   0.0 100.0   0.0   0.0</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>     5    5.00000        6     6.00    [ 6.00,  6.00]   0.00     0.0   0.0 100.0   0.0   0.0</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> --------------------------------------------------------------------------------------------------</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> Average SEE (weighted by score frequency): 0.21</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> Average SEE: 0.15</span>
 <span class="r-in"><span><span class="co"># }</span></span></span>
 <span class="r-in"><span></span></span>
 </code></pre></div>

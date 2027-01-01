@@ -71,11 +71,6 @@ Indirect equating works by chaining two direct equatings:
 
 4.  Round to get the equated integer score
 
-Test B must have the same maximum possible score in both fits, otherwise
-the function stops. Specify it with `max_score1` or `max_score2` in
-[`leunbach_ipf()`](https://pgmj.github.io/leunbachR/reference/leunbach_ipf.md)
-if the highest observed score differs between the two samples.
-
 ## Examples
 
 ``` r

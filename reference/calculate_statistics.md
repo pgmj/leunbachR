@@ -1,8 +1,7 @@
 # Calculate fit statistics (CALCULATE_STATISTICS from Pascal)
 
 Computes the likelihood ratio test statistic, Goodman-Kruskal Gamma
-test, and degrees of freedom. The degrees of freedom depend on
-`object$df_type`.
+test, and degrees of freedom following the DIGRAM implementation.
 
 ## Usage
 

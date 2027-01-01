@@ -4,7 +4,7 @@ pkgdown_sha: ~
 articles:
   articles/comparison: comparison.html
   leunbachR: leunbachR.html
-last_built: 2027-01-01T16:15Z
+last_built: 2027-01-01T16:25Z
 urls:
   reference: https://pgmj.github.io/leunbachR/reference
   article: https://pgmj.github.io/leunbachR/articles
