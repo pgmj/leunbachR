@@ -38,11 +38,17 @@ leunbach_indirect_bootstrap(
 
 \item{parallel}{Use parallel processing if mirai is available (default: TRUE)}
 
-\item{n_cores}{Number of cores for parallel processing}
+\item{n_cores}{Number of cores to use for parallel processing. When \code{NULL}
+(default), \code{getOption("mc.cores")} is used. We recommend setting
+\code{options(mc.cores = N)} once per session, where N is the number of
+high-performance CPU cores your computer has available. If neither is
+set, a warning is given and the bootstrap runs sequentially.}
 
 \item{verbose}{Print progress messages}
 
-\item{seed}{Random seed for reproducibility}
+\item{seed}{Random seed for reproducibility (optional). The same seed gives
+the same results in parallel and sequentially, for any number of cores.
+Random numbers drawn after the call are not affected by the seed.}
 }
 \value{
 A list of class "leunbach_indirect_bootstrap" containing:
@@ -56,6 +62,35 @@ A list of class "leunbach_indirect_bootstrap" containing:
 Performs parametric bootstrapping for indirect equating to assess
 standard errors of the indirect equated scores.
 }
+\section{Average SEE}{
+
+The average standard error of equating is weighted by the number of respondents
+with each score on Test A, as in DIGRAM. It describes the error for the
+respondents in the data, not for all possible scores equally.
+}
+
+\section{Convergence}{
+
+The bootstrap samples are estimated with the same \code{tol} and \code{max_iter} as
+\code{fit_ab} and \code{fit_bc}. Samples where one or both estimations do not
+converge are included. Their number is printed when it is above 0, and is
+available as \code{n_not_converged}. See \code{\link[=leunbach_ipf]{leunbach_ipf()}} for more about
+convergence.
+}
+
+\section{Extreme scores}{
+
+In some bootstrap samples, no respondent has the lowest or highest Test A
+scores that were observed in the data. Such a score has no equated score in
+that sample, and the sample is left out of the standard error, the confidence
+interval and the error frequencies for that score. This is also how DIGRAM
+does it. The percentage of samples left out is printed in the \verb{Failed\%} column
+and available as \code{prop_failed}. When it is high, the standard error and the
+confidence interval describe only the samples where the score occurred.
+
+\code{\link[=leunbach_bootstrap]{leunbach_bootstrap()}} includes all samples.
+}
+
 \examples{
 \donttest{
 set.seed(123)

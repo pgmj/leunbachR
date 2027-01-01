@@ -146,6 +146,18 @@ calculate_bootstrap_see <- function(boot_matrix) {
 }
 
 
+#' Average SEE, weighted by the observed frequency of each score
+#'
+#' Scores without respondents or without a SEE are left out.
+#'
+#' @keywords internal
+#' @noRd
+average_see <- function(see, frequency) {
+  keep <- !is.na(see) & frequency > 0
+  sum(see[keep] * frequency[keep]) / sum(frequency[keep])
+}
+
+
 #' Compute frequency of bootstrap equating errors
 #'
 #' @description
@@ -221,6 +233,7 @@ print_see_table <- function(x, direction = "1to2") {
     
     eq_table <- x$eq_1to2$equating_table
     see <- x$see_1to2
+    avg_see <- x$avg_see_1to2
     ci_lower <- x$ci_lower_1to2
     ci_upper <- x$ci_upper_1to2
     error_freq <- x$error_freq_1to2
@@ -233,6 +246,7 @@ print_see_table <- function(x, direction = "1to2") {
     
     eq_table <- x$eq_2to1$equating_table
     see <- x$see_2to1
+    avg_see <- x$avg_see_2to1
     ci_lower <- x$ci_lower_2to1
     ci_upper <- x$ci_upper_2to1
     error_freq <- x$error_freq_2to1
@@ -264,8 +278,7 @@ print_see_table <- function(x, direction = "1to2") {
   
   cat("--------------------------------------------------------------------------------------------------\n")
   
-  avg_see <- mean(see[valid], na.rm = TRUE)
-  cat(sprintf("Average SEE: %.2f\n", avg_see))
+  cat(sprintf("Average SEE (weighted by score frequency): %.2f\n", avg_see))
 }
 
 
@@ -308,7 +321,7 @@ print_indirect_see_table <- function(x) {
   }
   
   cat("--------------------------------------------------------------------------------------------------------\n")
-  cat(sprintf("Average SEE: %.2f\n", x$avg_see))
+  cat(sprintf("Average SEE (weighted by score frequency): %.2f\n", x$avg_see))
 }
 
 
@@ -622,4 +635,127 @@ calculate_gamma_test <- function(observed, expected, xmin, xmax, ymin, ymax) {
     z_statistic = z_statistic,
     p_value = p_value
   )
+}
+
+
+#' Set a seed with R's default random number generators
+#'
+#' mirai workers use the "L'Ecuyer-CMRG" generator and an ordinary R session
+#' uses "Mersenne-Twister", so `set.seed(seed)` alone gives different bootstrap
+#' samples in parallel and sequentially.
+#'
+#' @keywords internal
+#' @noRd
+set_seed_pinned <- function(seed) {
+  set.seed(seed, kind = "Mersenne-Twister", normal.kind = "Inversion",
+           sample.kind = "Rejection")
+}
+
+
+#' Save and restore the state of the session's random number generator
+#'
+#' Used by the bootstrap functions, so that they do not change the random
+#' numbers that the user draws afterwards.
+#'
+#' @keywords internal
+#' @noRd
+save_rng <- function() {
+  list(
+    seed = get0(".Random.seed", envir = globalenv(), inherits = FALSE),
+    kind = RNGkind()
+  )
+}
+
+restore_rng <- function(state) {
+  # Needed when there is no seed to restore, since the seed includes the kind
+  if (!identical(RNGkind(), state$kind)) {
+    # sample.kind = "Rounding" gives a warning
+    suppressWarnings(RNGkind(state$kind[1], state$kind[2], state$kind[3]))
+  }
+  if (!is.null(state$seed)) {
+    assign(".Random.seed", state$seed, envir = globalenv())
+  } else if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
+    rm(".Random.seed", envir = globalenv())
+  }
+  invisible(NULL)
+}
+
+
+#' Stop if scores are not whole numbers from 0 to the maximum score
+#'
+#' @keywords internal
+#' @noRd
+check_scores <- function(scores, max_score, test) {
+  show <- function(x) {
+    x <- sort(unique(x))
+    paste0(paste(x[seq_len(min(5, length(x)))], collapse = ", "), if (length(x) > 5) ", ...")
+  }
+  
+  invalid <- !is.finite(scores) | scores < 0 | scores != round(scores)
+  if (any(invalid)) {
+    stop(sprintf("Test %d scores must be whole numbers of 0 or more. Found: %s",
+                 test, show(scores[invalid])), call. = FALSE)
+  }
+  
+  too_high <- scores > max_score
+  if (any(too_high)) {
+    stop(sprintf(
+      paste0("Test %d has %d scores above max_score%d = %s. Found: %s\n",
+             "Check the maximum scores and the order of the two columns."),
+      test, sum(too_high), test, format(max_score), show(scores[too_high])
+    ), call. = FALSE)
+  }
+}
+
+
+#' Stop if a maximum score is not a single whole number of 0 or more
+#'
+#' @keywords internal
+#' @noRd
+check_max_score <- function(max_score, test) {
+  valid <- is.numeric(max_score) && length(max_score) == 1 &&
+    is.finite(max_score) && max_score >= 0 && max_score == round(max_score)
+  if (!valid) {
+    stop(sprintf("max_score%d must be a single whole number of 0 or more.", test),
+         call. = FALSE)
+  }
+}
+
+
+#' Estimate the model in a bootstrap sample
+#'
+#' Uses the same convergence settings as the original fit. Warnings about
+#' convergence are suppressed, since the bootstrap functions count the samples
+#' that did not converge.
+#'
+#' @param boot_data Data frame with the scores in the bootstrap sample
+#' @param fit_data List with test1_scores, test2_scores, max_iter and tol from
+#'   the original fit
+#'
+#' @keywords internal
+#' @noRd
+refit_bootstrap <- function(boot_data, fit_data) {
+  args <- list(
+    boot_data,
+    max_score1 = max(fit_data$test1_scores),
+    max_score2 = max(fit_data$test2_scores),
+    # The df are not used here, and "digram" is much faster for long tests
+    df_type = "digram"
+  )
+  # Fits from version 0.1.0 do not include these, and then the defaults are used
+  args$max_iter <- fit_data$max_iter
+  args$tol <- fit_data$tol
+  suppressWarnings(do.call(leunbach_ipf, args))
+}
+
+
+#' Print the number of bootstrap samples that did not converge, if any
+#'
+#' @keywords internal
+#' @noRd
+print_not_converged <- function(n, indent = "") {
+  if (isTRUE(n > 0)) {
+    cat(sprintf("%sSamples that did not converge: %d (included in the results)\n",
+                indent, n))
+  }
 }

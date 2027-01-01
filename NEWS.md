@@ -1,4 +1,34 @@
+# leunbachR (development version)
+
+- `leunbach_ipf()` has corrected degrees of freedom for the likelihood ratio
+  test, which were often too high. **Asymptotic p-values change.** Use the new
+  argument `df_type = "digram"` to get the values that DIGRAM reports.
+- `leunbach_ipf()` stops on invalid scores, which were removed without a message
+  before, and on invalid maximum scores. **Results based on data with scores
+  above the maximum, negative scores or decimals should be recomputed.**
+- `leunbach_ipf()` is much faster, has a new convergence rule (see `tol` and
+  `max_iter`) and warns if the estimation does not converge. **Estimates change
+  for long tests that did not converge before.**
+- `leunbach_bootstrap()` and `leunbach_indirect_bootstrap()`:
+    - The average SEE is weighted by score frequency, following DIGRAM's convention. **The average SEE changes.**
+    - The same `seed` gives the same results in parallel and sequentially.
+      **Seeded results from parallel runs change.**
+    - `max_iter` and `tol` from the fit are used. **Results change for fits with
+      other values than the defaults.**
+    - The number of samples that did not converge is reported.
+    - `options(mc.cores)` is used when `n_cores` is not specified. If neither is
+      set, the bootstrap runs sequentially with a warning.
+    - Random numbers drawn after a call with `seed`, and `mirai` daemons started
+      by the user, are no longer affected.
+- Indirect equating stops if the anchor test has different maximum scores in the
+  two fits.
+- `summary()` of a `leunbach_ipf()` fit describes the direction of the
+  Goodman-Kruskal gamma test correctly. The p-value does not change.
+- R 3.6.0 or later is required.
+
 # leunbachR 0.1.0
+
+CRAN release: 2026-06-02
 
 - First CRAN submission.
 - Made `mirai` an optional Suggest; parallel processing is opt-in via

@@ -48,6 +48,11 @@ Indirect equating works by chaining two direct equatings:
 \item Interpolate to get the expected Test C score for the non-integer B score
 \item Round to get the equated integer score
 }
+
+Test B must have the same maximum possible score in both fits, otherwise the
+function stops. Specify it with \code{max_score1} or \code{max_score2} in
+\code{\link[=leunbach_ipf]{leunbach_ipf()}} if the highest observed score differs between the two
+samples.
 }
 \examples{
 # Simulate scores for three tests, with B serving as the anchor.

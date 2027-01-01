@@ -32,12 +32,17 @@ scores, "expected" uses continuous expected scores}
 
 \item{parallel}{Use parallel processing if mirai package is available (default: TRUE)}
 
-\item{n_cores}{Number of cores to use for parallel processing.
-Default NULL uses all available cores minus one.}
+\item{n_cores}{Number of cores to use for parallel processing. When \code{NULL}
+(default), \code{getOption("mc.cores")} is used. We recommend setting
+\code{options(mc.cores = N)} once per session, where N is the number of
+high-performance CPU cores your computer has available. If neither is
+set, a warning is given and the bootstrap runs sequentially.}
 
 \item{verbose}{Print progress messages}
 
-\item{seed}{Random seed for reproducibility (optional)}
+\item{seed}{Random seed for reproducibility (optional). The same seed gives
+the same results in parallel and sequentially, for any number of cores.
+Random numbers drawn after the call are not affected by the seed.}
 }
 \value{
 A list of class "leunbach_bootstrap" containing bootstrap results
@@ -48,6 +53,30 @@ Performs parametric bootstrapping to assess significance of tests and
 compute standard errors of equating (SEE) with confidence intervals.
 Supports parallel processing using the mirai package.
 }
+\section{Average SEE}{
+
+The average standard error of equating is weighted by the number of respondents
+with each score on the test that is equated from, as in DIGRAM. It describes the error for the
+respondents in the data, not for all possible scores equally.
+}
+
+\section{Convergence}{
+
+The bootstrap samples are estimated with the same \code{tol} and \code{max_iter} as
+\code{fit}. Samples where the estimation does not converge are included. Their number
+is printed when it is above 0, and is available as \code{n_not_converged}. See
+\code{\link[=leunbach_ipf]{leunbach_ipf()}} for more about convergence.
+}
+
+\section{Extreme scores}{
+
+In some bootstrap samples, no respondent has the lowest or highest scores that
+were observed in the data. Such a score is equated to the lowest or highest
+score on the other test in that sample, and the sample is included in the
+standard errors and confidence intervals. \code{\link[=leunbach_indirect_bootstrap]{leunbach_indirect_bootstrap()}}
+leaves these samples out.
+}
+
 \examples{
 \donttest{
 # Simulate paired test score data

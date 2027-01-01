@@ -14,13 +14,36 @@
 #'        "optimize" (default) uses stats::optimize() with Brent's method,
 #'        "newton" uses custom Newton-Raphson with bisection fallback
 #' @param parallel Use parallel processing if mirai package is available (default: TRUE)
-#' @param n_cores Number of cores to use for parallel processing. 
-#'        Default NULL uses all available cores minus one.
+#' @param n_cores Number of cores to use for parallel processing. When `NULL`
+#'        (default), `getOption("mc.cores")` is used. We recommend setting
+#'        `options(mc.cores = N)` once per session, where N is the number of
+#'        high-performance CPU cores your computer has available. If neither is
+#'        set, a warning is given and the bootstrap runs sequentially.
 #' @param verbose Print progress messages
-#' @param seed Random seed for reproducibility (optional)
+#' @param seed Random seed for reproducibility (optional). The same seed gives
+#'        the same results in parallel and sequentially, for any number of cores.
+#'        Random numbers drawn after the call are not affected by the seed.
 #'
 #' @return A list of class "leunbach_bootstrap" containing bootstrap results
 #'   and standard errors of equating
+#'
+#' @section Average SEE:
+#' The average standard error of equating is weighted by the number of respondents
+#' with each score on the test that is equated from, as in DIGRAM. It describes the error for the
+#' respondents in the data, not for all possible scores equally.
+#'
+#' @section Convergence:
+#' The bootstrap samples are estimated with the same `tol` and `max_iter` as
+#' `fit`. Samples where the estimation does not converge are included. Their number
+#' is printed when it is above 0, and is available as `n_not_converged`. See
+#' [leunbach_ipf()] for more about convergence.
+#'
+#' @section Extreme scores:
+#' In some bootstrap samples, no respondent has the lowest or highest scores that
+#' were observed in the data. Such a score is equated to the lowest or highest
+#' score on the other test in that sample, and the sample is included in the
+#' standard errors and confidence intervals. [leunbach_indirect_bootstrap()]
+#' leaves these samples out.
 #'
 #' @examples
 #' \donttest{
@@ -63,20 +86,32 @@ leunbach_bootstrap <- function(fit, nsim = 1000, conf_level = 0.95,
   # Set up cores for parallel processing
   if (use_parallel) {
     if (is.null(n_cores)) {
-      stop("For parallel processing, please specify the number of cores via the ",
-           "`n_cores` argument. See parallel::detectCores() for the maximum ",
-           "available on your machine.")
+      n_cores <- getOption("mc.cores")
     }
-    n_cores <- min(n_cores, nsim)
+    if (is.null(n_cores)) {
+      warning(
+        "For parallel processing, set options(mc.cores = N) or specify n_cores.\n",
+        "Use the number of high-performance CPU cores your computer has available.\n",
+        "Falling back to sequential (single core) processing.",
+        call. = FALSE
+      )
+      use_parallel <- FALSE
+    } else {
+      n_cores <- min(n_cores, nsim)
+    }
   }
   
-  # Set seed for reproducibility
-  if (! is.null(seed)) {
-    set.seed(seed)
+  # Generate seeds for each bootstrap sample. The random number generator of the
+  # session is restored on exit. Without a seed, only this draw changes it.
+  if (is.null(seed)) {
+    boot_seeds <- sample.int(.Machine$integer.max, nsim)
   }
-  
-  # Generate seeds for each bootstrap sample
-  boot_seeds <- sample.int(.Machine$integer.max, nsim)
+  old_rng <- save_rng()
+  on.exit(restore_rng(old_rng), add = TRUE)
+  if (!is.null(seed)) {
+    set_seed_pinned(seed)
+    boot_seeds <- sample.int(.Machine$integer.max, nsim)
+  }
   
   # Extract info from fitted model
   gamma <- fit$gamma
@@ -135,7 +170,9 @@ leunbach_bootstrap <- function(fit, nsim = 1000, conf_level = 0.95,
     ymax = ymax,
     n_test1 = n_test1,
     n_test2 = n_test2,
-    method = method
+    method = method,
+    max_iter = fit$max_iter,
+    tol = fit$tol
   )
   
   # Run bootstrap (parallel or sequential)
@@ -168,6 +205,7 @@ leunbach_bootstrap <- function(fit, nsim = 1000, conf_level = 0.95,
   
   # Count significant LR results
   valid_lr <- !is.na(lr_bootstrap)
+  n_not_converged <- sum(!boot_results$converged, na.rm = TRUE)
   n_significant_lr <- sum(lr_bootstrap[valid_lr] >= lr_observed)
   p_lr <- n_significant_lr / sum(valid_lr)
   
@@ -205,12 +243,9 @@ leunbach_bootstrap <- function(fit, nsim = 1000, conf_level = 0.95,
     see_2to1 <- calculate_bootstrap_see(boot_eq_2to1)
   }
   
-  # Average SEE
-  valid_1to2 <- test1_scores >= xmin & test1_scores <= xmax
-  valid_2to1 <- test2_scores >= ymin & test2_scores <= ymax
-  
-  avg_see_1to2 <- mean(see_1to2[valid_1to2], na.rm = TRUE)
-  avg_see_2to1 <- mean(see_2to1[valid_2to1], na.rm = TRUE)
+  # Average SEE, weighted by score frequency
+  avg_see_1to2 <- average_see(see_1to2, fit$row_margins)
+  avg_see_2to1 <- average_see(see_2to1, fit$col_margins)
   
   # Frequency of bootstrap errors
   error_freq_1to2 <- compute_error_frequencies(boot_rd_1to2, observed_rd_1to2, test1_scores)
@@ -223,6 +258,7 @@ leunbach_bootstrap <- function(fit, nsim = 1000, conf_level = 0.95,
   if (verbose) {
     cat(sprintf("\nBootstrap complete.\n"))
     cat(sprintf("  Valid samples: %d of %d\n", sum(valid_lr), nsim))
+    print_not_converged(n_not_converged, indent = "  ")
     cat(sprintf("  Bootstrap p-value for LR test: %.3f\n", p_lr))
     cat(sprintf("  Average SEE (Test1 to Test2): %.2f\n", avg_see_1to2))
     cat(sprintf("  Average SEE (Test2 to Test1): %.2f\n", avg_see_2to1))
@@ -231,6 +267,7 @@ leunbach_bootstrap <- function(fit, nsim = 1000, conf_level = 0.95,
   result <- list(
     nsim = nsim,
     n_valid = sum(valid_lr),
+    n_not_converged = n_not_converged,
     conf_level = conf_level,
     see_type = see_type,
     method = method,
@@ -275,7 +312,7 @@ leunbach_bootstrap <- function(fit, nsim = 1000, conf_level = 0.95,
 #' @keywords internal
 run_single_bootstrap <- function(seed, data_list) {
   
-  set.seed(seed)
+  set_seed_pinned(seed)
   
   test1_scores <- data_list$test1_scores
   test2_scores <- data_list$test2_scores
@@ -296,6 +333,7 @@ run_single_bootstrap <- function(seed, data_list) {
   result <- list(
     lr = NA,
     gk_gamma_z = NA,
+    converged = NA,
     eq_1to2 = rep(NA, n_test1),
     eq_2to1 = rep(NA, n_test2),
     rd_1to2 = rep(NA, n_test1),
@@ -320,10 +358,7 @@ run_single_bootstrap <- function(seed, data_list) {
   
   # Re-estimate model on bootstrap sample
   boot_fit <- tryCatch({
-    leunbach_ipf(boot_data,
-                 max_score1 = max(test1_scores),
-                 max_score2 = max(test2_scores),
-                 verbose = FALSE)
+    refit_bootstrap(boot_data, data_list)
   }, error = function(e) {
     NULL
   })
@@ -334,6 +369,7 @@ run_single_bootstrap <- function(seed, data_list) {
   
   result$lr <- boot_fit$g_sq
   result$gk_gamma_z <- boot_fit$gk_gamma_z
+  result$converged <- boot_fit$converged
   
   # Compute equating for this bootstrap sample
   boot_eq_1to2_result <- tryCatch({
@@ -374,6 +410,7 @@ run_bootstrap_parallel <- function(nsim, boot_seeds, boot_data_list, n_cores, ve
   # Initialize storage
   lr_bootstrap <- numeric(nsim)
   gk_gamma_z_bootstrap <- numeric(nsim)
+  converged <- rep(NA, nsim)
   boot_eq_1to2 <- matrix(NA, nrow = nsim, ncol = n_test1)
   boot_eq_2to1 <- matrix(NA, nrow = nsim, ncol = n_test2)
   boot_rd_1to2 <- matrix(NA, nrow = nsim, ncol = n_test1)
@@ -388,9 +425,10 @@ run_bootstrap_parallel <- function(nsim, boot_seeds, boot_data_list, n_cores, ve
   colnames(failed_1to2) <- test1_scores
   colnames(failed_2to1) <- test2_scores
   
-  # Set up mirai daemons
-  mirai:: daemons(n_cores)
-  on.exit(mirai:: daemons(0), add = TRUE)
+  # Set up mirai daemons in a separate compute profile, so that daemons started by
+  # the user are left running
+  mirai::daemons(n_cores, .compute = "leunbachR")
+  on.exit(mirai::daemons(0, .compute = "leunbachR"), add = TRUE)
   
   if (verbose) {
     cat(sprintf("Starting %d daemons...\n", n_cores))
@@ -407,12 +445,17 @@ run_bootstrap_parallel <- function(nsim, boot_seeds, boot_data_list, n_cores, ve
       seed = boot_seeds[sim],
       data_list = boot_data_list,
       run_single_bootstrap = run_single_bootstrap,
+      set_seed_pinned = set_seed_pinned,
       parametric_eq_bootstrap = parametric_eq_bootstrap,
       table_to_data = table_to_data,
       leunbach_ipf = leunbach_ipf,
       leunbach_equate = leunbach_equate,
       adjust_gamma = adjust_gamma,
       calculate_statistics = calculate_statistics,
+      calculate_df = calculate_df,
+      check_scores = check_scores,
+      check_max_score = check_max_score,
+      refit_bootstrap = refit_bootstrap,
       calculate_gamma_test = calculate_gamma_test,
       estimate_person_parameter = estimate_person_parameter,
       estimate_theta_optimize = estimate_theta_optimize,
@@ -420,7 +463,8 @@ run_bootstrap_parallel <- function(nsim, boot_seeds, boot_data_list, n_cores, ve
       estimate_theta_bisection = estimate_theta_bisection,
       expected_score_and_deriv = expected_score_and_deriv,
       calculate_expected_score = calculate_expected_score,
-      calculate_true_score = calculate_true_score
+      calculate_true_score = calculate_true_score,
+      .compute = "leunbachR"
     )
   })
   
@@ -431,6 +475,7 @@ run_bootstrap_parallel <- function(nsim, boot_seeds, boot_data_list, n_cores, ve
     if (! inherits(result, "errorValue")) {
       lr_bootstrap[sim] <- result$lr
       gk_gamma_z_bootstrap[sim] <- result$gk_gamma_z
+      converged[sim] <- result$converged
       boot_eq_1to2[sim, ] <- result$eq_1to2
       boot_eq_2to1[sim, ] <- result$eq_2to1
       boot_rd_1to2[sim, ] <- result$rd_1to2
@@ -458,6 +503,7 @@ run_bootstrap_parallel <- function(nsim, boot_seeds, boot_data_list, n_cores, ve
   list(
     lr_bootstrap = lr_bootstrap,
     gk_gamma_z_bootstrap = gk_gamma_z_bootstrap,
+    converged = converged,
     boot_eq_1to2 = boot_eq_1to2,
     boot_eq_2to1 = boot_eq_2to1,
     boot_rd_1to2 = boot_rd_1to2,
@@ -480,6 +526,7 @@ run_bootstrap_sequential <- function(nsim, boot_seeds, boot_data_list, verbose =
   # Initialize storage
   lr_bootstrap <- numeric(nsim)
   gk_gamma_z_bootstrap <- numeric(nsim)
+  converged <- rep(NA, nsim)
   boot_eq_1to2 <- matrix(NA, nrow = nsim, ncol = n_test1)
   boot_eq_2to1 <- matrix(NA, nrow = nsim, ncol = n_test2)
   boot_rd_1to2 <- matrix(NA, nrow = nsim, ncol = n_test1)
@@ -503,6 +550,7 @@ run_bootstrap_sequential <- function(nsim, boot_seeds, boot_data_list, verbose =
     
     lr_bootstrap[sim] <- result$lr
     gk_gamma_z_bootstrap[sim] <- result$gk_gamma_z
+    converged[sim] <- result$converged
     boot_eq_1to2[sim, ] <- result$eq_1to2
     boot_eq_2to1[sim, ] <- result$eq_2to1
     boot_rd_1to2[sim, ] <- result$rd_1to2
@@ -523,6 +571,7 @@ run_bootstrap_sequential <- function(nsim, boot_seeds, boot_data_list, verbose =
   list(
     lr_bootstrap = lr_bootstrap,
     gk_gamma_z_bootstrap = gk_gamma_z_bootstrap,
+    converged = converged,
     boot_eq_1to2 = boot_eq_1to2,
     boot_eq_2to1 = boot_eq_2to1,
     boot_rd_1to2 = boot_rd_1to2,
@@ -545,6 +594,7 @@ print.leunbach_bootstrap <- function(x, ...) {
   cat("==============================================\n\n")
   
   cat(sprintf("Bootstrap samples: %d (%d valid)\n", x$nsim, x$n_valid))
+  print_not_converged(x$n_not_converged)
   if (x$parallel) {
     cat(sprintf("Processing:  parallel (%d cores)\n", x$n_cores))
   } else {

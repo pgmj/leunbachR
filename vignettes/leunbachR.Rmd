@@ -34,18 +34,24 @@ set.seed(1234) # for reproducibility of bootstrap results
 
 ## Direct equating
 
-Looking at our data, we can see that it has two variables containing sum scores from the two tests that we want to equate. This is the type of input expected by the functions in `leunbachR`. Data needs to be in the form/class of either a data.frame or matrix.
+The data file contains item responses and sum scores from tests with 10 items each. We only need the two variables with the sum scores from the tests that we want to equate, here Test A and Test B. This is the type of input expected by the functions in `leunbachR`. Data needs to be in the form/class of either a data.frame or matrix.
 
 ```{r}
-d3a_path <- system.file("extdata", "data3a.csv", package = "leunbachR")
-d3a <- read.delim(d3a_path, sep = ";")
+d3a_path <- system.file("extdata", "data3a_item.csv", package = "leunbachR")
+d3a <- read.csv(d3a_path)[, c("a_sum", "b_sum")]
 head(d3a)
 ```
 
-First, we estimate the model.
+Equating is only meaningful when the two tests measure the same thing, so we first check that the sum scores are correlated. The tests of model fit below do not show this, since uncorrelated scores can also fit the Leunbach model.
 
 ```{r}
-fit <- leunbach_ipf(d3a, verbose = FALSE)
+cor(d3a$a_sum, d3a$b_sum, method = "spearman")
+```
+
+Next, we estimate the model. You should specify the maximum possible score for each test. Otherwise the highest observed score is used, which may be lower.
+
+```{r}
+fit <- leunbach_ipf(d3a, max_score1 = 10, max_score2 = 10, verbose = FALSE)
 ```
 
 For most functions in this package, you can use `print()`, `summary()`, and `plot()` to investigate the results. All functions have documentation that you can access using for instance `?leunbach_ipf` in the R console.
@@ -86,12 +92,18 @@ leunbach_equate(fit, direction = "1to2")
 
 ### Bootstrap
 
-If you have installed the package `mirai` and have a computer with multiple CPU cores, you can significantly reduce the time needed for bootstrap. Note that not all cores are equal. For instance, on a modern Mac, you should only use the "performance cores", not the "efficiency cores". Setting the option `verbose = TRUE` outputs a progress bar.
-
-For the purposes of this vignette, we only use 100 bootstrap iterations. It is recommended to use at least 1000.
+If you have installed the package `mirai` and have a computer with multiple CPU cores, you can significantly reduce the time needed for bootstrap by setting `options(mc.cores)`. Replace `2` with the number of high-performance CPU cores your computer has available. Note that not all cores are equal. For instance, on a modern Mac, you should only use the "performance cores", not the "efficiency cores".
 
 ```{r}
-boot <- leunbach_bootstrap(fit, n_cores = 4, verbose = TRUE, nsim = 100)
+options(mc.cores = 2)
+```
+
+Setting the option `verbose = TRUE` outputs a progress bar.
+
+It is recommended to use at least 1000 bootstrap iterations. With fewer, the p-values and standard errors are less precise.
+
+```{r}
+boot <- leunbach_bootstrap(fit, verbose = FALSE, nsim = 1000)
 ```
 
 ```{r}
@@ -126,11 +138,11 @@ head(d1)
 
 We will estimate two models before the indirect equating procedure. Test A with Test B; and Test B with Test C. Then the results will be used to indirectly equate Test A with Test C
 
-The code below uses base R methods to select the columns in the dataframe, first 1 and 2, second 2 and 3.
+The code below uses base R methods to select the columns in the dataframe, first 1 and 2, second 2 and 3. All three tests have a maximum score of 10. The maximum score for Test B has to be the same in both models.
 
 ```{r}
-fit_ab <- leunbach_ipf(d1[,c(1,2)])
-fit_bc <- leunbach_ipf(d1[,c(2,3)])
+fit_ab <- leunbach_ipf(d1[,c(1,2)], max_score1 = 10, max_score2 = 10)
+fit_bc <- leunbach_ipf(d1[,c(2,3)], max_score1 = 10, max_score2 = 10)
 ```
 
 You can of course use the objects `fit_ab` and `fit_bc` to analyze orbits too, but we'll skip that step here.
@@ -151,14 +163,14 @@ id1table <- indirect1[["equating_table"]]
 
 ### Bootstrap
 
-Again, only using 100 simulations for demonstration purposes.
+Here we only use 100 bootstrap iterations, to keep the time needed to build this vignette short.
 
 ```{r}
 boot_indirect1 <- leunbach_indirect_bootstrap(fit_ab, fit_bc,
                                              direction_ab = "1to2",
                                              direction_bc = "1to2",
                                              nsim = 100,
-                                             verbose = TRUE, n_cores = 4)
+                                             verbose = FALSE)
 ```
 
 ```{r}

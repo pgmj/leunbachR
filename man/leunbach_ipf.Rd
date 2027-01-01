@@ -8,9 +8,10 @@ leunbach_ipf(
   data,
   max_score1 = NULL,
   max_score2 = NULL,
-  max_iter = 1000,
-  tol = 1e-10,
-  verbose = FALSE
+  max_iter = 10000,
+  tol = 1e-06,
+  verbose = FALSE,
+  df_type = c("corrected", "digram")
 )
 }
 \arguments{
@@ -18,15 +19,23 @@ leunbach_ipf(
 Column 1: Sum scores from Test 1
 Column 2: Sum scores from Test 2}
 
-\item{max_score1}{Maximum possible score for Test 1 (default: max observed)}
+\item{max_score1}{Maximum possible score for Test 1, a whole number (default:
+max observed).
+Scores above the maximum give an error.}
 
 \item{max_score2}{Maximum possible score for Test 2 (default: max observed)}
 
-\item{max_iter}{Maximum number of iterations for IPF}
+\item{max_iter}{Maximum number of iterations for IPF. A warning is given if
+the estimation has not converged by then. See the section on convergence.}
 
-\item{tol}{Convergence tolerance}
+\item{tol}{Convergence tolerance: the largest difference allowed between the
+observed and the fitted frequency of any score on the two tests}
 
 \item{verbose}{Print iteration progress}
+
+\item{df_type}{Type of degrees of freedom for the likelihood ratio test:
+"corrected" (default), or "digram" for the degrees of freedom that DIGRAM
+reports. See the section on degrees of freedom.}
 }
 \value{
 A list of class "leunbach_ipf" containing:
@@ -39,14 +48,18 @@ A list of class "leunbach_ipf" containing:
 \item log_sigma: Log of sigma parameters
 \item fitted: Fitted frequency table
 \item observed:  Observed frequency table
-\item iterations: Number of iterations to convergence
+\item iterations: Number of iterations used
 \item converged:  Logical indicating convergence
+\item margin_diff: Largest difference between observed and fitted score
+frequencies
+\item max_iter, tol: The values used, which are also used in the bootstrap
 \item test1_scores: Score values for Test1
 \item test2_scores: Score values for Test2
 \item total_scores: Score values for total score
 \item g_sq: Likelihood ratio test statistic
 \item chi_sq: Pearson chi-square statistic
 \item df:  Degrees of freedom
+\item df_type: Type of degrees of freedom used
 \item p_value: P-value for likelihood ratio test
 }
 }
@@ -77,6 +90,39 @@ equals the product of all score parameters (Rasch-style constraint)
 The sigma parameters for the total score (S = X + Y) are computed as:
 \deqn{\sigma_s = \sum_{x+y=s} \gamma_x \delta_y}
 }
+\section{Convergence}{
+
+The estimation stops when the observed and fitted score frequencies differ by
+at most \code{tol}. DIGRAM uses the same rule with a tolerance of 0.0001.
+
+When very few respondents have the lowest or highest scores, the score
+parameters for these scores may not have a finite estimate. The estimation
+then continues until \code{max_iter}, and a warning is given. This mainly affects
+the equated scores for the lowest and highest scores, before rounding. Use a
+higher \code{max_iter} to see if they change.
+}
+
+\section{Degrees of freedom}{
+
+With \code{df_type = "corrected"}, the degrees of freedom are the number of cells
+in the score table that can be non-zero, minus the number of parameters that
+can be estimated. Scores and total scores that no respondent has are left
+out. When all of them are observed, the degrees of freedom are
+\eqn{(k_1 - 2)(k_2 - 2)}, where \eqn{k_1} and \eqn{k_2} are the number of
+different scores on each test.
+
+DIGRAM usually reports 1 degree of freedom more than this. The difference is
+larger when a score between the lowest and the highest observed score is
+missing from the data. The p-value is then too large, and misfit may be
+missed. Use \code{df_type = "digram"} to compare results with DIGRAM output.
+
+\code{df_type} affects \code{df} and the asymptotic \code{p_value} only. The likelihood
+ratio statistic, the equated scores, and the bootstrap p-values and standard
+errors from \code{\link[=leunbach_bootstrap]{leunbach_bootstrap()}} are the same for both types. The
+asymptotic p-value is not reliable when many cells have small expected
+counts. Use the bootstrap p-value in that case.
+}
+
 \examples{
 # Simulate test score data
 set.seed(123)

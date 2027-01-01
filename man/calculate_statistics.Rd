@@ -14,6 +14,6 @@ A list with fit statistics
 }
 \description{
 Computes the likelihood ratio test statistic, Goodman-Kruskal Gamma test,
-and degrees of freedom following the DIGRAM implementation.
+and degrees of freedom. The degrees of freedom depend on \code{object$df_type}.
 }
 \keyword{internal}

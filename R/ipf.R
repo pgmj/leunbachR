@@ -9,11 +9,18 @@
 #' @param data A data. frame or matrix with two columns:
 #'             Column 1: Sum scores from Test 1
 #'             Column 2: Sum scores from Test 2
-#' @param max_score1 Maximum possible score for Test 1 (default: max observed)
+#' @param max_score1 Maximum possible score for Test 1, a whole number (default:
+#'   max observed).
+#'   Scores above the maximum give an error.
 #' @param max_score2 Maximum possible score for Test 2 (default: max observed)
-#' @param max_iter Maximum number of iterations for IPF
-#' @param tol Convergence tolerance
+#' @param max_iter Maximum number of iterations for IPF. A warning is given if
+#'   the estimation has not converged by then. See the section on convergence.
+#' @param tol Convergence tolerance: the largest difference allowed between the
+#'   observed and the fitted frequency of any score on the two tests
 #' @param verbose Print iteration progress
+#' @param df_type Type of degrees of freedom for the likelihood ratio test:
+#'   "corrected" (default), or "digram" for the degrees of freedom that DIGRAM
+#'   reports. See the section on degrees of freedom.
 #'
 #' @return A list of class "leunbach_ipf" containing:
 #'   - gamma: Score parameters for Test1 (generalized symmetric functions)
@@ -24,14 +31,18 @@
 #'   - log_sigma: Log of sigma parameters
 #'   - fitted: Fitted frequency table
 #'   - observed:  Observed frequency table
-#'   - iterations: Number of iterations to convergence
+#'   - iterations: Number of iterations used
 #'   - converged:  Logical indicating convergence
+#'   - margin_diff: Largest difference between observed and fitted score
+#'     frequencies
+#'   - max_iter, tol: The values used, which are also used in the bootstrap
 #'   - test1_scores: Score values for Test1
 #'   - test2_scores: Score values for Test2
 #'   - total_scores: Score values for total score
 #'   - g_sq: Likelihood ratio test statistic
 #'   - chi_sq: Pearson chi-square statistic
 #'   - df:  Degrees of freedom
+#'   - df_type: Type of degrees of freedom used
 #'   - p_value: P-value for likelihood ratio test
 #'
 #' @details
@@ -52,6 +63,35 @@
 #'
 #' The sigma parameters for the total score (S = X + Y) are computed as:
 #' \deqn{\sigma_s = \sum_{x+y=s} \gamma_x \delta_y}
+#'
+#' @section Convergence:
+#' The estimation stops when the observed and fitted score frequencies differ by
+#' at most `tol`. DIGRAM uses the same rule with a tolerance of 0.0001.
+#'
+#' When very few respondents have the lowest or highest scores, the score
+#' parameters for these scores may not have a finite estimate. The estimation
+#' then continues until `max_iter`, and a warning is given. This mainly affects
+#' the equated scores for the lowest and highest scores, before rounding. Use a
+#' higher `max_iter` to see if they change.
+#'
+#' @section Degrees of freedom:
+#' With `df_type = "corrected"`, the degrees of freedom are the number of cells
+#' in the score table that can be non-zero, minus the number of parameters that
+#' can be estimated. Scores and total scores that no respondent has are left
+#' out. When all of them are observed, the degrees of freedom are
+#' \eqn{(k_1 - 2)(k_2 - 2)}, where \eqn{k_1} and \eqn{k_2} are the number of
+#' different scores on each test.
+#'
+#' DIGRAM usually reports 1 degree of freedom more than this. The difference is
+#' larger when a score between the lowest and the highest observed score is
+#' missing from the data. The p-value is then too large, and misfit may be
+#' missed. Use `df_type = "digram"` to compare results with DIGRAM output.
+#'
+#' `df_type` affects `df` and the asymptotic `p_value` only. The likelihood
+#' ratio statistic, the equated scores, and the bootstrap p-values and standard
+#' errors from [leunbach_bootstrap()] are the same for both types. The
+#' asymptotic p-value is not reliable when many cells have small expected
+#' counts. Use the bootstrap p-value in that case.
 #'
 #' @references
 #' Leunbach, G. (1976). A probabilistic measurement model for assessing whether
@@ -83,7 +123,10 @@
 #'
 #' @export
 leunbach_ipf <- function(data, max_score1 = NULL, max_score2 = NULL,
-                         max_iter = 1000, tol = 1e-10, verbose = FALSE) {
+                         max_iter = 10000, tol = 1e-6, verbose = FALSE,
+                         df_type = c("corrected", "digram")) {
+  
+  df_type <- match.arg(df_type)
   
   # Validate input
   if (!is.data.frame(data) && !is.matrix(data)) {
@@ -100,6 +143,10 @@ leunbach_ipf <- function(data, max_score1 = NULL, max_score2 = NULL,
   test1 <- data[, 1]
   test2 <- data[, 2]
   
+  if (!is.numeric(data)) {
+    stop("Scores must be numeric")
+  }
+  
   # Remove any rows with NA
   complete_cases <- complete.cases(test1, test2)
   if (sum(! complete_cases) > 0) {
@@ -112,11 +159,18 @@ leunbach_ipf <- function(data, max_score1 = NULL, max_score2 = NULL,
   # Use provided max scores or default to max observed
   if (is.null(max_score1)) {
     max_score1 <- max(test1)
+  } else {
+    check_max_score(max_score1, test = 1)
   }
   
   if (is.null(max_score2)) {
     max_score2 <- max(test2)
+  } else {
+    check_max_score(max_score2, test = 2)
   }
+  
+  check_scores(test1, max_score1, test = 1)
+  check_scores(test2, max_score2, test = 2)
   
   # Full possible score ranges (for parameter vectors)
   test1_scores <- 0:max_score1
@@ -179,129 +233,79 @@ leunbach_ipf <- function(data, max_score1 = NULL, max_score2 = NULL,
   names(delta) <- test2_scores
   delta[col_margins > 0] <- 1
   
-  # Create matrix of total scores for each cell
-  score_matrix <- outer(test1_scores, test2_scores, "+")
-  rownames(score_matrix) <- test1_scores
-  colnames(score_matrix) <- test2_scores
+  # Index of the total score for each cell
+  total_index <- outer(seq_len(n_test1), seq_len(n_test2), "+") - 1L
   
-  # Compute observed frequency for each total score (SMARGIN)
-  total_score_freq <- numeric(length(total_scores))
+  # Observed frequency for each total score (SMARGIN)
+  total_score_freq <- vapply(split(as.vector(obs), as.vector(total_index)),
+                             sum, numeric(1))
   names(total_score_freq) <- total_scores
-  for (s in total_scores) {
-    cells <- which(score_matrix == s, arr.ind = TRUE)
-    if (nrow(cells) > 0) {
-      total_score_freq[as.character(s)] <- sum(obs[cells])
-    }
+  
+  # Index of the Test 2 score for each Test 1 score (row) and total score
+  # (column). Impossible combinations point to an extra element, which is 0.
+  delta_index <- outer(seq_len(n_test1), seq_along(total_scores),
+                       function(x, s) s - x + 1L)
+  delta_index[delta_index < 1 | delta_index > n_test2] <- n_test2 + 1L
+  
+  # Observed frequency divided by sigma for the total score of each cell. The
+  # expected frequencies are outer(gamma, delta) * frequency_ratio(gamma, delta).
+  frequency_ratio <- function(gamma, delta) {
+    delta_matrix <- matrix(c(delta, 0)[delta_index], nrow = n_test1)
+    sigma <- as.vector(gamma %*% delta_matrix)
+    ratio <- ifelse(total_score_freq > 0, total_score_freq / sigma, 0)
+    matrix(ratio[total_index], nrow = n_test1)
   }
   
-  # Initial adjustment of gamma parameters
-  result <- adjust_gamma(gamma, delta, test1_scores, test2_scores,
-                         xmin, xmax, ymin, ymax, sfra, stil,
-                         smin, smax, total_scores)
-  gamma <- result$gamma
-  delta <- result$delta
-  sigma <- result$sigma
+  # Multiply the parameters by observed / expected margins. Parameters for scores
+  # without observations are 0 and stay 0.
+  update_parameters <- function(parameters, observed, expected) {
+    parameters * ifelse(expected > 0, observed / expected, 1)
+  }
   
   converged <- FALSE
+  ratio <- frequency_ratio(gamma, delta)
+  expected_row_margins <- gamma * as.vector(ratio %*% delta)
   
   for (iter in 1:max_iter) {
-    old_gamma <- gamma
-    old_delta <- delta
-    
-    # Compute expected frequencies given current parameters
-    expected <- matrix(0, nrow = n_test1, ncol = n_test2)
-    rownames(expected) <- test1_scores
-    colnames(expected) <- test2_scores
-    
-    for (s in total_scores) {
-      s_char <- as.character(s)
-      if (total_score_freq[s_char] > 0) {
-        cells <- which(score_matrix == s, arr.ind = TRUE)
-        if (nrow(cells) > 0) {
-          cell_weights <- sapply(1:nrow(cells), function(i) {
-            x <- test1_scores[cells[i, 1]]
-            y <- test2_scores[cells[i, 2]]
-            gamma[as.character(x)] * delta[as.character(y)]
-          })
-          if (sum(cell_weights) > 0) {
-            cell_probs <- cell_weights / sum(cell_weights)
-            for (i in 1:nrow(cells)) {
-              expected[cells[i, 1], cells[i, 2]] <-
-                total_score_freq[s_char] * cell_probs[i]
-            }
-          }
-        }
-      }
-    }
-    
     # Update gamma to match row marginals
-    expected_row_margins <- rowSums(expected)
-    for (x in test1_scores) {
-      x_char <- as.character(x)
-      x_idx <- which(test1_scores == x)
-      if (expected_row_margins[x_idx] > 0 && row_margins[x_idx] > 0) {
-        gamma[x_char] <- gamma[x_char] * (row_margins[x_idx] / expected_row_margins[x_idx])
-      }
+    gamma <- update_parameters(gamma, row_margins, expected_row_margins)
+    
+    # Update delta to match column marginals, with expected from the new gamma
+    ratio <- frequency_ratio(gamma, delta)
+    expected_col_margins <- delta * as.vector(gamma %*% ratio)
+    delta <- update_parameters(delta, col_margins, expected_col_margins)
+    
+    # Check convergence: largest difference between observed and expected margins
+    ratio <- frequency_ratio(gamma, delta)
+    expected_row_margins <- gamma * as.vector(ratio %*% delta)
+    expected_col_margins <- delta * as.vector(gamma %*% ratio)
+    margin_diff <- max(abs(expected_row_margins - row_margins),
+                       abs(expected_col_margins - col_margins))
+    
+    if (verbose && (iter <= 10 || iter %% 100 == 0)) {
+      cat(sprintf("  Iteration %d: largest margin difference = %.2e\n",
+                  iter, margin_diff))
     }
     
-    # Recompute expected with updated gamma
-    expected <- matrix(0, nrow = n_test1, ncol = n_test2)
-    for (s in total_scores) {
-      s_char <- as.character(s)
-      if (total_score_freq[s_char] > 0) {
-        cells <- which(score_matrix == s, arr.ind = TRUE)
-        if (nrow(cells) > 0) {
-          cell_weights <- sapply(1:nrow(cells), function(i) {
-            x <- test1_scores[cells[i, 1]]
-            y <- test2_scores[cells[i, 2]]
-            gamma[as.character(x)] * delta[as.character(y)]
-          })
-          if (sum(cell_weights) > 0) {
-            cell_probs <- cell_weights / sum(cell_weights)
-            for (i in 1:nrow(cells)) {
-              expected[cells[i, 1], cells[i, 2]] <-
-                total_score_freq[s_char] * cell_probs[i]
-            }
-          }
-        }
-      }
-    }
-    
-    # Update delta to match column marginals
-    expected_col_margins <- colSums(expected)
-    for (y in test2_scores) {
-      y_char <- as.character(y)
-      y_idx <- which(test2_scores == y)
-      if (expected_col_margins[y_idx] > 0 && col_margins[y_idx] > 0) {
-        delta[y_char] <- delta[y_char] * (col_margins[y_idx] / expected_col_margins[y_idx])
-      }
-    }
-    
-    # Apply ADJUST_GAMMA normalization
-    result <- adjust_gamma(gamma, delta, test1_scores, test2_scores,
-                           xmin, xmax, ymin, ymax, sfra, stil,
-                           smin, smax, total_scores)
-    gamma <- result$gamma
-    delta <- result$delta
-    sigma <- result$sigma
-    
-    # Check convergence
-    max_diff_gamma <- max(abs(gamma - old_gamma))
-    max_diff_delta <- max(abs(delta - old_delta))
-    max_diff <- max(max_diff_gamma, max_diff_delta)
-    
-    if (verbose) {
-      cat(sprintf("  Iteration %d: max param change = %.2e (gamma:  %.2e, delta: %.2e)\n",
-                  iter, max_diff, max_diff_gamma, max_diff_delta))
-    }
-    
-    if (max_diff < tol) {
+    if (margin_diff <= tol) {
       converged <- TRUE
       break
     }
   }
   
-  # Final normalization and compute sigma
+  if (!converged) {
+    warning(sprintf(
+      paste0("Estimation did not converge in %d iterations. The largest ",
+             "difference between observed and fitted score frequencies is %.1e ",
+             "(tol = %.1e).\nThis can happen when very few respondents have ",
+             "the lowest or highest scores, and the equated scores for these ",
+             "scores are then less precise. Use a higher max_iter for more ",
+             "precise estimates."),
+      as.integer(max_iter), margin_diff, tol
+    ), call. = FALSE)
+  }
+  
+  # Normalization and sigma
   result <- adjust_gamma(gamma, delta, test1_scores, test2_scores,
                          xmin, xmax, ymin, ymax, sfra, stil,
                          smin, smax, total_scores)
@@ -310,30 +314,8 @@ leunbach_ipf <- function(data, max_score1 = NULL, max_score2 = NULL,
   sigma <- result$sigma
   
   # Final expected frequencies
-  expected <- matrix(0, nrow = n_test1, ncol = n_test2)
-  rownames(expected) <- test1_scores
-  colnames(expected) <- test2_scores
-  
-  for (s in total_scores) {
-    s_char <- as.character(s)
-    if (total_score_freq[s_char] > 0) {
-      cells <- which(score_matrix == s, arr.ind = TRUE)
-      if (nrow(cells) > 0) {
-        cell_weights <- sapply(1:nrow(cells), function(i) {
-          x <- test1_scores[cells[i, 1]]
-          y <- test2_scores[cells[i, 2]]
-          gamma[as.character(x)] * delta[as.character(y)]
-        })
-        if (sum(cell_weights) > 0) {
-          cell_probs <- cell_weights / sum(cell_weights)
-          for (i in 1:nrow(cells)) {
-            expected[cells[i, 1], cells[i, 2]] <-
-              total_score_freq[s_char] * cell_probs[i]
-          }
-        }
-      }
-    }
-  }
+  expected <- outer(gamma, delta) * frequency_ratio(gamma, delta)
+  dimnames(expected) <- list(test1_scores, test2_scores)
   
   # Compute log parameters
   log_gamma <- log(gamma)
@@ -364,6 +346,9 @@ leunbach_ipf <- function(data, max_score1 = NULL, max_score2 = NULL,
     observed = obs,
     iterations = iter,
     converged = converged,
+    margin_diff = margin_diff,
+    max_iter = max_iter,
+    tol = tol,
     test1_scores = test1_scores,
     test2_scores = test2_scores,
     total_scores = total_scores,
@@ -374,7 +359,8 @@ leunbach_ipf <- function(data, max_score1 = NULL, max_score2 = NULL,
     # Observed score ranges
     xmin = xmin, xmax = xmax,
     ymin = ymin, ymax = ymax,
-    sfra = sfra, stil = stil
+    sfra = sfra, stil = stil,
+    df_type = df_type
   )
   
   class(result) <- "leunbach_ipf"
@@ -481,7 +467,7 @@ adjust_gamma <- function(gamma, delta, test1_scores, test2_scores,
 #'
 #' @description
 #' Computes the likelihood ratio test statistic, Goodman-Kruskal Gamma test,
-#' and degrees of freedom following the DIGRAM implementation.
+#' and degrees of freedom. The degrees of freedom depend on `object$df_type`.
 #'
 #' @param object A leunbach_ipf object
 #' @return A list with fit statistics
@@ -566,7 +552,7 @@ calculate_statistics <- function(object) {
   # Likelihood ratio statistic
   g_sq <- 2.0 * (loglike1 - loglike)
   
-  # Degrees of freedom calculation following Pascal code
+  # Width of each orbit in the observed score ranges
   orbit_df <- numeric(length(object$total_scores))
   names(orbit_df) <- object$total_scores
   
@@ -583,37 +569,8 @@ calculate_statistics <- function(object) {
     }
   }
   
-  # Sum ORBIT_DF for each total score with observations
-  df <- 0
-  for (s in object$total_scores) {
-    s_char <- as.character(s)
-    if (!is.na(smargin[s_char]) && smargin[s_char] > 0) {
-      df <- df + orbit_df[s_char]
-    }
-  }
-  
-  # Count scores with positive parameters
-  n_gamma_positive <- sum(gamma > 0, na.rm = TRUE)
-  n_delta_positive <- sum(delta > 0, na.rm = TRUE)
-  
-  # Subtract parameter count: n_gamma+ + n_delta+ - 3
-  # The -3 accounts for three identification constraints:
-  #   1. gamma[xmin] = 1
-  #   2. delta[ymin] = 1  
-  #   3. log-linear constraint on gamma[xmax] * delta[ymax]
-  n_params <- n_gamma_positive + n_delta_positive - 3
-  
-  df <- df - n_params
-  
-  # Adjustment when at least one of xmin or ymin is 0
-  # When the minimum observed score equals the theoretical minimum (0),
-  # there is one fewer effective constraint, so we add back 1 df
-  if (xmin == 0 || ymin == 0) {
-    df <- df + 1
-  }
-  
-  df <- max(0, df)
-  
+  df <- calculate_df(object, orbit_df)
+
   if (df > 0) {
     p_g_sq <- pchisq(g_sq, df, lower.tail = FALSE)
     p_chi_sq <- pchisq(chi_sq, df, lower.tail = FALSE)
@@ -644,6 +601,50 @@ calculate_statistics <- function(object) {
   )
 }
 
+
+#' Degrees of freedom for the likelihood ratio test
+#'
+#' "corrected": number of cells that can be non-zero, minus the rank of the
+#' design matrix for the log-linear model (total score + Test 1 + Test 2). The
+#' rank is used because some patterns of missing scores make more parameters
+#' unidentifiable than the usual three.
+#'
+#' "digram": reproduces DIGRAM, which differs from "corrected" in three ways.
+#' All cells within the observed score ranges are counted, also for scores that
+#' no respondent has. Missing scores reduce the number of parameters for Test 1
+#' but not for Test 2. Finally, 1 is always added.
+#'
+#' @param object A leunbach_ipf object
+#' @param orbit_df Number of cells minus 1 for each total score
+#'
+#' @keywords internal
+#' @noRd
+calculate_df <- function(object, orbit_df) {
+  
+  observed_totals <- object$total_scores[object$total_score_freq > 0]
+  
+  if (object$df_type == "digram") {
+    in_range <- object$test1_scores >= object$xmin &
+      object$test1_scores <= object$xmax
+    n_missing1 <- sum(object$row_margins[in_range] == 0)
+    n_params <- (object$xmax - object$xmin) + (object$ymax - object$ymin) - 1
+    df <- sum(orbit_df[as.character(observed_totals)]) -
+      n_params + n_missing1 + 1
+    return(max(0, df))
+  }
+  
+  cells <- expand.grid(
+    x = object$test1_scores[object$row_margins > 0],
+    y = object$test2_scores[object$col_margins > 0]
+  )
+  cells$s <- cells$x + cells$y
+  cells <- cells[cells$s %in% observed_totals, ]
+  
+  indicators <- function(v) outer(v, unique(v), "==") + 0
+  design <- cbind(indicators(cells$s), indicators(cells$x), indicators(cells$y))
+  
+  nrow(cells) - qr(design)$rank
+}
 
 
 #' Print method for leunbach_ipf objects
@@ -693,7 +694,11 @@ print.leunbach_ipf <- function(x, ...) {
   
   # 1. Likelihood Ratio Test
   cat("1. Likelihood Ratio Test:\n")
-  cat(sprintf("   LR = %.2f  DF = %d  p = %.4f\n\n", x$g_sq, x$df, x$p_value))
+  cat(sprintf("   LR = %.2f  DF = %d  p = %.4f\n", x$g_sq, x$df, x$p_value))
+  if (identical(x$df_type, "digram")) {
+    cat("   DF calculated as in DIGRAM (see ?leunbach_ipf)\n")
+  }
+  cat("\n")
   
   # 2. Goodman-Kruskal Gamma Test (one-sided)
   cat("2. Goodman-Kruskal Gamma Test (one-sided):\n")
@@ -744,11 +749,14 @@ summary.leunbach_ipf <- function(object, ...) {
   cat("1. Likelihood Ratio Test (observed vs expected counts):\n")
   cat(sprintf("   Likelihood ratio G^2 = %8.2f (df = %d, p = %.4f)\n",
               object$g_sq, object$df, object$p_value))
+  if (identical(object$df_type, "digram")) {
+    cat("   DF calculated as in DIGRAM (see ?leunbach_ipf)\n")
+  }
   cat(sprintf("   Pearson chi-square  = %8.2f\n\n", object$chi_sq))
   
   # 2. Goodman-Kruskal Gamma Test (one-sided)
   cat("2. Goodman-Kruskal Gamma Test (one-sided):\n")
-  cat("   Tests if observed correlation exceeds expected under the model.\n")
+  cat("   Tests if observed correlation is lower than expected under the model.\n")
   if (!is.na(object$gk_gamma_observed)) {
     cat(sprintf("   Gamma (observed)    = %8.4f\n", object$gk_gamma_observed))
     cat(sprintf("   Gamma (expected)    = %8.4f\n", object$gk_gamma_expected))

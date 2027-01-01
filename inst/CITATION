@@ -1,9 +1,17 @@
+# Year of the CRAN publication. Source installs have no publication date and
+# use the fixed year, which should be updated at each release.
+year <- if (is.null(meta$`Date/Publication`)) {
+  "2026"
+} else {
+  substr(meta$`Date/Publication`, 1, 4)
+}
+
 bibentry(
   bibtype = "Manual",
   title   = "leunbachR: Leunbach Test Equating",
   author  = person("Magnus", "Johansson",
                    comment = c(ORCID = "0000-0003-1669-592X")),
-  year    = format(Sys.Date(), "%Y"),
+  year    = year,
   note    = sprintf("R package version %s", meta$Version),
   url     = "https://CRAN.R-project.org/package=leunbachR",
   doi     = "10.32614/CRAN.package.leunbachR"
