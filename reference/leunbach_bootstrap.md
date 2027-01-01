@@ -51,8 +51,11 @@ leunbach_bootstrap(
 
 - n_cores:
 
-  Number of cores to use for parallel processing. Default NULL uses all
-  available cores minus one.
+  Number of cores to use for parallel processing. When `NULL` (default),
+  `getOption("mc.cores")` is used. We recommend setting
+  `options(mc.cores = N)` once per session, where N is the number of
+  high-performance CPU cores your computer has available. If neither is
+  set, a warning is given and the bootstrap runs sequentially.
 
 - verbose:
 
@@ -60,12 +63,39 @@ leunbach_bootstrap(
 
 - seed:
 
-  Random seed for reproducibility (optional)
+  Random seed for reproducibility (optional). The same seed gives the
+  same results in parallel and sequentially, for any number of cores.
+  Random numbers drawn after the call are not affected by the seed.
 
 ## Value
 
 A list of class "leunbach_bootstrap" containing bootstrap results and
 standard errors of equating
+
+## Average SEE
+
+The average standard error of equating is weighted by the number of
+respondents with each score on the test that is equated from, as in
+DIGRAM. It describes the error for the respondents in the data, not for
+all possible scores equally.
+
+## Convergence
+
+The bootstrap samples are estimated with the same `tol` and `max_iter`
+as `fit`. Samples where the estimation does not converge are included.
+Their number is printed when it is above 0, and is available as
+`n_not_converged`. See
+[`leunbach_ipf()`](https://pgmj.github.io/leunbachR/reference/leunbach_ipf.md)
+for more about convergence.
+
+## Extreme scores
+
+In some bootstrap samples, no respondent has the lowest or highest
+scores that were observed in the data. Such a score is equated to the
+lowest or highest score on the other test in that sample, and the sample
+is included in the standard errors and confidence intervals.
+[`leunbach_indirect_bootstrap()`](https://pgmj.github.io/leunbachR/reference/leunbach_indirect_bootstrap.md)
+leaves these samples out.
 
 ## Examples
 
@@ -87,6 +117,7 @@ print(boot)
 #> ==============================================
 #> 
 #> Bootstrap samples: 25 (25 valid)
+#> Samples that did not converge: 3 (included in the results)
 #> Processing: sequential
 #> Optimization method: optimize
 #> SEE type: rounded scores
@@ -94,8 +125,8 @@ print(boot)
 #> Assessment of significance by parametric bootstrapping:
 #> 
 #> 1. Likelihood Ratio Test:
-#>    Observed LR = 18.05 (df = 21)
-#>    Asymptotic p-value:   p = 0.6460
+#>    Observed LR = 18.05 (df = 20)
+#>    Asymptotic p-value:   p = 0.5843
 #>    Bootstrap p-value:   p = 0.2400
 #> 
 #> 2. Goodman-Kruskal Gamma Test (one-sided):
@@ -117,7 +148,7 @@ print(boot)
 #>     5    2.81314        4     4.12    [ 3.99,  4.34]   0.00     0.0   0.0 100.0   0.0   0.0
 #>     6    5.00000        5     5.00    [ 5.00,  5.00]   0.00     0.0   0.0 100.0   0.0   0.0
 #> --------------------------------------------------------------------------------------------------
-#> Average SEE: 0.10
+#> Average SEE (weighted by score frequency): 0.15
 #> 
 #> Equating Test2 to Test1 (with 95% CI)
 #> ============================================================================
@@ -132,6 +163,6 @@ print(boot)
 #>     4    2.53659        5     4.87    [ 4.63,  5.01]   0.00     0.0   0.0 100.0   0.0   0.0
 #>     5    5.00000        6     6.00    [ 6.00,  6.00]   0.00     0.0   0.0 100.0   0.0   0.0
 #> --------------------------------------------------------------------------------------------------
-#> Average SEE: 0.15
+#> Average SEE (weighted by score frequency): 0.21
 # }
 ```
